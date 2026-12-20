@@ -1,4 +1,5 @@
-local VALID_KEY = "silicontester"
+-- Address of your Cloudflare Worker (see SiliconKeyWorker/SETUP.md). No trailing slash.
+local KEY_SERVER = "https://YOUR-WORKER.workers.dev"
 local CONFIG_DIR = "SILICON_HUB"
 local KEY_FILE = CONFIG_DIR .. "/loader_key.txt"
 local LAST_FILE = CONFIG_DIR .. "/loader_last.txt"
@@ -55,8 +56,66 @@ local function WriteFile(path, text)
 	end)
 end
 
-local function KeyValid(key)
-	return Trim(key):lower() == VALID_KEY
+local HttpService = game:GetService("HttpService")
+
+-- one id per PC: Roblox's own client id, or the executor's hardware id
+local function DeviceId()
+	local ok, id = pcall(function()
+		return game:GetService("RbxAnalyticsService"):GetClientId()
+	end)
+	if ok and type(id) == "string" and #id >= 6 then
+		return id
+	end
+	if type(gethwid) == "function" then
+		local okHw, hw = pcall(gethwid)
+		if okHw and hw then
+			return tostring(hw)
+		end
+	end
+	return nil
+end
+
+-- asks the key server; returns true and the script source, or false and the reason
+local function KeyServerLoad(key, route)
+	if KEY_SERVER:find("YOUR-WORKER", 1, true) then
+		return false, "The key server address is not set in the loader yet."
+	end
+	local hwid = DeviceId()
+	if not hwid then
+		return false, "Could not read this PC's id. Try another executor."
+	end
+	local body
+	local send = (type(request) == "function" and request) or (type(http_request) == "function" and http_request)
+		or (syn and syn.request) or (http and http.request)
+	if send then
+		local ok, res = pcall(send, {
+			Url = KEY_SERVER .. "/load",
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode({ key = key, hwid = hwid, route = route }),
+		})
+		if ok and type(res) == "table" and type(res.Body) == "string" and res.Body:sub(1, 9) == "--SILICON" then
+			body = res.Body
+		end
+	end
+	if not body then
+		local ok, res = pcall(function()
+			return game:HttpGet(KEY_SERVER .. "/load?route=" .. HttpService:UrlEncode(route)
+				.. "&key=" .. HttpService:UrlEncode(key) .. "&hwid=" .. HttpService:UrlEncode(hwid))
+		end)
+		if ok and type(res) == "string" then
+			body = res
+		end
+	end
+	if type(body) ~= "string" then
+		return false, "Could not reach the key server, try again in a minute."
+	end
+	local first, rest = body:match("^([^\n]*)\n?(.*)$")
+	if first == "--SILICON:OK" then
+		return true, rest
+	end
+	local reason = first and first:match("^%-%-SILICON:ERR%s*(.*)$")
+	return false, reason or "Could not reach the key server, try again in a minute."
 end
 
 local language = ReadFile(LANG_FILE) or ReadFile(CONFIG_DIR .. "/language.txt") or "en"
@@ -95,6 +154,16 @@ local TH = {
 	["Search"] = "ค้นหา",
 	["Anonymous"] = "ไม่ระบุชื่อ",
 	["Last used"] = "ใช้ล่าสุด",
+	["Checking key…"] = "กำลังตรวจสอบคีย์…",
+	["Please enter your key."] = "กรุณาใส่คีย์",
+	["Invalid key."] = "คีย์ไม่ถูกต้อง",
+	["This key has expired."] = "คีย์นี้หมดอายุแล้ว",
+	["This key is already used on another PC (1 Key = 1 PC)."] = "คีย์นี้ถูกใช้กับเครื่องอื่นแล้ว (1 คีย์ = 1 เครื่อง)",
+	["Could not read this PC's id. Try another executor."] = "อ่านรหัสเครื่องไม่ได้ ลองใช้ตัวรันอื่น",
+	["Could not reach the key server, try again in a minute."] = "ติดต่อเซิร์ฟเวอร์คีย์ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
+	["Key server could not reach Discord, try again in a minute."] = "เซิร์ฟเวอร์คีย์ติดต่อ Discord ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
+	["Could not download the script, try again in a minute."] = "ดาวน์โหลดสคริปต์ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
+	["The key server address is not set in the loader yet."] = "ยังไม่ได้ตั้งที่อยู่เซิร์ฟเวอร์คีย์ในตัวโหลด",
 }
 
 local function Tr(text, ...)
@@ -111,6 +180,44 @@ local function SystemNotify(text)
 			Duration = 6,
 		})
 	end)
+end
+
+local function RunScript(target, key, source)
+	WriteFile(KEY_FILE, key)
+	WriteFile(LAST_FILE, target.Id)
+	WriteFile(CONFIG_DIR .. "/language.txt", language)
+	env.SiliconHub_Language = language
+	local ok, err = pcall(function()
+		local run = assert(loadstring(source))
+		run()
+	end)
+	if not ok then
+		warn("[Silicon Loader] " .. tostring(err))
+		SystemNotify(Tr("Failed to load %s. Run the loader again.", target.Name))
+	end
+end
+
+do
+	local route = type(env.SiliconRoute) == "string" and env.SiliconRoute:lower() or nil
+	local key = Trim(type(env.Key) == "string" and env.Key or "")
+	if route and route ~= "" and key ~= "" then
+		local target
+		for _, s in ipairs(SCRIPTS) do
+			if s.Id == route then
+				target = s
+			end
+		end
+		if target then
+			SystemNotify(Tr("Checking key…"))
+			local ok, result = KeyServerLoad(key, target.Id)
+			if ok then
+				RunScript(target, key, result)
+				return
+			end
+			-- a bad key falls through to the menu so it can be fixed there
+			SystemNotify(Tr(result))
+		end
+	end
 end
 
 local WindUI
@@ -223,7 +330,10 @@ local function Label(fn)
 	Relabel[#Relabel + 1] = fn
 end
 
-local keyText = ReadFile(KEY_FILE) or ""
+local keyText = Trim(type(env.Key) == "string" and env.Key or "")
+if keyText == "" then
+	keyText = ReadFile(KEY_FILE) or ""
+end
 local lastId = ReadFile(LAST_FILE)
 
 local launching = false
@@ -234,27 +344,21 @@ local function Launch(target)
 		Notify(Tr("Enter your key first"))
 		return
 	end
-	if not KeyValid(key) then
-		Notify(Tr("Wrong key"))
-		return
-	end
 	launching = true
-	WriteFile(KEY_FILE, key)
-	WriteFile(LAST_FILE, target.Id)
-	WriteFile(CONFIG_DIR .. "/language.txt", language)
-	SaveTheme(themeName)
-	env.SiliconHub_Language = language
-	Notify(Tr("Launching %s…", target.Name))
-	task.delay(0.4, function()
+	Notify(Tr("Checking key…"))
+	task.spawn(function()
+		local ok, result = KeyServerLoad(key, target.Id)
+		if not ok then
+			launching = false
+			Notify(Tr(result))
+			return
+		end
+		SaveTheme(themeName)
+		Notify(Tr("Launching %s…", target.Name))
+		task.wait(0.4)
 		alive = false
 		pcall(function() Window:Destroy() end)
-		local ok, err = pcall(function()
-			loadstring(game:HttpGet(target.Url))()
-		end)
-		if not ok then
-			warn("[Silicon Loader] " .. tostring(err))
-			SystemNotify(Tr("Failed to load %s. Run the loader again.", target.Name))
-		end
+		RunScript(target, key, result)
 	end)
 end
 

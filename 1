@@ -4,17 +4,18 @@ local KEY_SERVER = "https://silicon-key.zaza9852zaza.workers.dev"
 local CONFIG_DIR = "SILICON_HUB"
 
 local ROUTES = {
-	levi = "levi", leviathan = "levi", kaitanlevi = "levi", siliconlevi = "levi",
+	kaitanlevi = "kaitanlevi", levi = "kaitanlevi", leviathan = "kaitanlevi", siliconlevi = "kaitanlevi",
 	fullauto = "fullauto", full = "fullauto", siliconfullauto = "fullauto",
-	v4 = "v4", kaitanv4 = "v4", race = "v4", racev4 = "v4",
+	kaitanv4 = "kaitanv4", v4 = "kaitanv4", race = "kaitanv4", racev4 = "kaitanv4",
 	pvp = "pvp", siliconpvp = "pvp",
-	farm = "farm", siliconfarm = "farm",
-	dungeon = "dungeon", silicondungeon = "dungeon",
+	autofarm = "autofarm", farm = "autofarm", siliconfarm = "autofarm",
+	autodungeon = "autodungeon", dungeon = "autodungeon", silicondungeon = "autodungeon",
+	autobounty = "autobounty", bounty = "autobounty", siliconbounty = "autobounty", siliconautobounty = "autobounty",
 }
 
 local NAMES = {
-	levi = "Leviathan", fullauto = "Full Auto", v4 = "Kaitan V4",
-	pvp = "PVP", farm = "Farm", dungeon = "Dungeon",
+	kaitanlevi = "Kaitan Levi", fullauto = "Full Auto", kaitanv4 = "Kaitan V4",
+	pvp = "PVP", autofarm = "Auto Farm", autodungeon = "Auto Dungeon", autobounty = "Auto Bounty",
 }
 
 local KICK = {
@@ -110,7 +111,7 @@ if key == "" then
 end
 if not route then
 	Kick("Unknown script in SiliconRoute: \"" .. tostring(env.SiliconRoute) .. "\"\n"
-		.. "Use: levi, fullauto, v4, pvp, farm, dungeon\n"
+		.. "Use: kaitanlevi, kaitanv4, fullauto, pvp, autofarm, autodungeon, autobounty\n"
 		.. "ชื่อสคริปต์ใน SiliconRoute ไม่ถูกต้อง")
 	return
 end

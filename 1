@@ -1,63 +1,55 @@
+-- silicon hub made by charin
+
 local KEY_SERVER = "https://silicon-key.zaza9852zaza.workers.dev"
 local CONFIG_DIR = "SILICON_HUB"
-local KEY_FILE = CONFIG_DIR .. "/loader_key.txt"
-local LAST_FILE = CONFIG_DIR .. "/loader_last.txt"
-local LANG_FILE = CONFIG_DIR .. "/loader_language.txt"
-local THEME_FILE = CONFIG_DIR .. "/loader_theme.txt"
-local WINDUI_URL = "https://raw.githubusercontent.com/xSwift713/ui/refs/heads/main/ui"
-local INVITE_URL = "https://discord.gg/kc5RGnd5Wb"
 
-local SCRIPTS = {
-	{ Id = "levi", Name = "Leviathan", Desc = "Auto Leviathan hunt", Icon = "anchor",
-		Url = "https://raw.githubusercontent.com/xSwift713/siliconlevi/refs/heads/main/levi" },
-	{ Id = "fullauto", Name = "Full Auto", Desc = "Dungeon and Leviathan loop", Icon = "refresh-cw",
-		Url = "https://raw.githubusercontent.com/xSwift713/fullauto/refs/heads/main/fullauto" },
-	{ Id = "v4", Name = "Kaitan V4", Desc = "Auto race V4", Icon = "trophy",
-		Url = "https://raw.githubusercontent.com/xSwift713/autov4/refs/heads/main/kaitanv4" },
-	{ Id = "pvp", Name = "PVP", Icon = "swords",
-		Url = "https://raw.githubusercontent.com/xSwift713/siliconhubpvp/refs/heads/main/test1" },
-	{ Id = "farm", Name = "Farm", Desc = "Auto Farm", Icon = "sprout",
-		Url = "https://raw.githubusercontent.com/xSwift713/farm/refs/heads/main/f" },
-	{ Id = "dungeon", Name = "Dungeon", Desc = "Auto dungeon", Icon = "shield",
-		Url = "https://raw.githubusercontent.com/xSwift713/dungeon/refs/heads/main/dungeon" },
+local ROUTES = {
+	levi = "levi", leviathan = "levi", kaitanlevi = "levi", siliconlevi = "levi",
+	fullauto = "fullauto", full = "fullauto", siliconfullauto = "fullauto",
+	v4 = "v4", kaitanv4 = "v4", race = "v4", racev4 = "v4",
+	pvp = "pvp", siliconpvp = "pvp",
+	farm = "farm", siliconfarm = "farm",
+	dungeon = "dungeon", silicondungeon = "dungeon",
 }
 
-local env = (type(getgenv) == "function" and getgenv()) or _G
-for _, k in ipairs({ "SILICON_LOADER_GUI", "SILICON_LOADER_BLUR", "SILICON_LOADER_WINDOW" }) do
-	if env[k] then
-		pcall(function() env[k]:Destroy() end)
-		env[k] = nil
-	end
-end
+local NAMES = {
+	levi = "Leviathan", fullauto = "Full Auto", v4 = "Kaitan V4",
+	pvp = "PVP", farm = "Farm", dungeon = "Dungeon",
+}
 
-local function Trim(s)
-	if type(s) ~= "string" then return "" end
-	return (s:match("^%s*(.-)%s*$"))
-end
+local KICK = {
+	["Please enter your key."] = "Please enter your key.\nกรุณาใส่คีย์",
+	["Invalid key."] = "Key is not correct.\nคีย์ไม่ถูกต้อง",
+	["This key has expired."] = "Your key has expired.\nคีย์หมดอายุแล้ว",
+	["This key is already used on another PC (1 Key = 1 PC)."] =
+		"HWID does not match. This key is used on another PC.\nHWID ไม่ตรง คีย์นี้ถูกใช้กับเครื่องอื่นแล้ว",
+	["Could not read this PC's id. Try another executor."] =
+		"Could not read your HWID. Try another executor.\nอ่าน HWID ไม่ได้ ลองใช้ตัวรันอื่น",
+}
 
-local function ReadFile(path)
-	if type(readfile) ~= "function" or type(isfile) ~= "function" then return nil end
-	local ok, raw = pcall(function()
-		return isfile(path) and readfile(path) or nil
-	end)
-	if not ok then return nil end
-	raw = Trim(raw)
-	return raw ~= "" and raw or nil
-end
-
-local function WriteFile(path, text)
-	if type(writefile) ~= "function" then return end
-	pcall(function()
-		if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(CONFIG_DIR) then
-			makefolder(CONFIG_DIR)
-		end
-		writefile(path, text)
-	end)
-end
-
+local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
+local env = (type(getgenv) == "function" and getgenv()) or _G
 
--- one id per PC: Roblox's own client id, or the executor's hardware id
+repeat task.wait() until game:IsLoaded() and Players.LocalPlayer
+local player = Players.LocalPlayer
+
+local function Kick(text)
+	pcall(function()
+		player:Kick("[Silicon Hub]\n" .. text)
+	end)
+end
+
+local function Notify(text)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = "Silicon Hub",
+			Text = text,
+			Duration = 5,
+		})
+	end)
+end
+
 local function DeviceId()
 	local ok, id = pcall(function()
 		return game:GetService("RbxAnalyticsService"):GetClientId()
@@ -74,15 +66,7 @@ local function DeviceId()
 	return nil
 end
 
--- asks the key server; returns true and the script source, or false and the reason
-local function KeyServerLoad(key, route)
-	if KEY_SERVER:find("YOUR-WORKER", 1, true) then
-		return false, "The key server address is not set in the loader yet."
-	end
-	local hwid = DeviceId()
-	if not hwid then
-		return false, "Could not read this PC's id. Try another executor."
-	end
+local function KeyServerLoad(key, route, hwid)
 	local body
 	local send = (type(request) == "function" and request) or (type(http_request) == "function" and http_request)
 		or (syn and syn.request) or (http and http.request)
@@ -107,403 +91,64 @@ local function KeyServerLoad(key, route)
 		end
 	end
 	if type(body) ~= "string" then
-		return false, "Could not reach the key server, try again in a minute."
+		return false, nil
 	end
 	local first, rest = body:match("^([^\n]*)\n?(.*)$")
 	if first == "--SILICON:OK" then
 		return true, rest
 	end
-	local reason = first and first:match("^%-%-SILICON:ERR%s*(.*)$")
-	return false, reason or "Could not reach the key server, try again in a minute."
+	return false, first and first:match("^%-%-SILICON:ERR%s*(.*)$")
 end
 
-local language = ReadFile(LANG_FILE) or ReadFile(CONFIG_DIR .. "/language.txt") or "en"
-if language ~= "th" then language = "en" end
+local key = type(env.Key) == "string" and env.Key:match("^%s*(.-)%s*$") or ""
+local wanted = type(env.SiliconRoute) == "string" and env.SiliconRoute:lower():gsub("[%s%-_]", "") or ""
+local route = ROUTES[wanted]
 
-local TH = {
-	["Auto Leviathan hunt"] = "ล่าลีวายาธานออโต้",
-	["Dungeon and Leviathan loop"] = "วนดันเจี้ยนกับลีวายาธาน",
-	["Auto race V4, start to finish"] = "ทำเผ่า V4 อัตโนมัติตั้งแต่ต้นจนจบ",
-	["PVP tools"] = "เครื่องมือ PVP",
-	["Leveling and all-in-one farm"] = "ฟาร์มเลเวลและครบทุกฟังก์ชัน",
-	["Auto dungeon"] = "ลงดันออโต้",
-	["Config"] = "ตั้งค่า",
-	["Key"] = "คีย์",
-	["Your key is saved for next time"] = "คีย์จะถูกบันทึกไว้ใช้ครั้งต่อไป",
-	["Paste your key here"] = "ใส่คีย์ที่นี่",
-	["Launch"] = "เริ่ม",
-	["Launching %s…"] = "กำลังเริ่ม %s…",
-	["Wrong key"] = "คีย์ไม่ถูกต้อง",
-	["Enter your key first"] = "กรุณาใส่คีย์ก่อน",
-	["Failed to load %s. Run the loader again."] = "โหลด %s ไม่สำเร็จ ลองรันตัวโหลดอีกครั้ง",
-	["Links"] = "ลิงก์",
-	["Join our server"] = "เข้าร่วมเซิร์ฟเวอร์ของเรา",
-	["Copy Discord invite link"] = "คัดลอกลิงค์ Discord",
-	["Discord link copied"] = "คัดลอกลิงค์ Discord แล้ว",
-	["Settings"] = "การตั้งค่า",
-	["เปลี่ยนเป็นภาษาไทย (Switch To Thai)"] = "Switch to English",
-	["Select Theme"] = "เลือกธีม",
-	["Close Loader"] = "ปิดตัวโหลด",
-	["Are you sure you want to close the loader? You will need to run it again to launch a script."] =
-		"แน่ใจหรือไม่ว่าจะปิดตัวโหลด? ต้องรันตัวโหลดใหม่อีกครั้งเพื่อเริ่มสคริปต์",
-	["Cancel"] = "ยกเลิก",
-	["Close"] = "ปิด",
-	["Window hidden"] = "ซ่อนหน้าต่างแล้ว",
-	["Press %s to open it again"] = "กด %s เพื่อเปิดอีกครั้ง",
-	["Search"] = "ค้นหา",
-	["Anonymous"] = "ไม่ระบุชื่อ",
-	["Last used"] = "ใช้ล่าสุด",
-	["Checking key…"] = "กำลังตรวจสอบคีย์…",
-	["Please enter your key."] = "กรุณาใส่คีย์",
-	["Invalid key."] = "คีย์ไม่ถูกต้อง",
-	["This key has expired."] = "คีย์นี้หมดอายุแล้ว",
-	["This key is already used on another PC (1 Key = 1 PC)."] = "คีย์นี้ถูกใช้กับเครื่องอื่นแล้ว (1 คีย์ = 1 เครื่อง)",
-	["Could not read this PC's id. Try another executor."] = "อ่านรหัสเครื่องไม่ได้ ลองใช้ตัวรันอื่น",
-	["Could not reach the key server, try again in a minute."] = "ติดต่อเซิร์ฟเวอร์คีย์ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
-	["Key server could not reach Discord, try again in a minute."] = "เซิร์ฟเวอร์คีย์ติดต่อ Discord ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
-	["Could not download the script, try again in a minute."] = "ดาวน์โหลดสคริปต์ไม่ได้ ลองใหม่อีกครั้งในอีกสักครู่",
-	["The key server address is not set in the loader yet."] = "ยังไม่ได้ตั้งที่อยู่เซิร์ฟเวอร์คีย์ในตัวโหลด",
-}
-
-local function Tr(text, ...)
-	local out = language == "th" and TH[text] or text
-	if select("#", ...) > 0 then out = out:format(...) end
-	return out
+if key == "" then
+	Kick(KICK["Please enter your key."])
+	return
+end
+if not route then
+	Kick("Unknown script in SiliconRoute: \"" .. tostring(env.SiliconRoute) .. "\"\n"
+		.. "Use: levi, fullauto, v4, pvp, farm, dungeon\n"
+		.. "ชื่อสคริปต์ใน SiliconRoute ไม่ถูกต้อง")
+	return
 end
 
-local function SystemNotify(text)
-	pcall(function()
-		game:GetService("StarterGui"):SetCore("SendNotification", {
-			Title = "Silicon Hub",
-			Text = text,
-			Duration = 6,
-		})
-	end)
+local hwid = DeviceId()
+if not hwid then
+	Kick(KICK["Could not read this PC's id. Try another executor."])
+	return
 end
 
-local function RunScript(target, key, source)
-	WriteFile(KEY_FILE, key)
-	WriteFile(LAST_FILE, target.Id)
-	WriteFile(CONFIG_DIR .. "/language.txt", language)
-	env.SiliconHub_Language = language
-	local ok, err = pcall(function()
-		local run = assert(loadstring(source))
-		run()
-	end)
-	if not ok then
-		warn("[Silicon Loader] " .. tostring(err))
-		SystemNotify(Tr("Failed to load %s. Run the loader again.", target.Name))
+Notify("Checking key… / กำลังตรวจสอบคีย์…")
+local ok, result = KeyServerLoad(key, route, hwid)
+if not ok then
+	if result == nil then
+		Kick("Could not reach the key server. Try again in a minute.\nติดต่อเซิร์ฟเวอร์คีย์ไม่ได้ ลองใหม่อีกครั้ง")
+	else
+		Kick(KICK[result] or result)
 	end
+	return
 end
 
-do
-	local route = type(env.SiliconRoute) == "string" and env.SiliconRoute:lower() or nil
-	local key = Trim(type(env.Key) == "string" and env.Key or "")
-	if route and route ~= "" and key ~= "" then
-		local target
-		for _, s in ipairs(SCRIPTS) do
-			if s.Id == route then
-				target = s
-			end
-		end
-		if target then
-			SystemNotify(Tr("Checking key…"))
-			local ok, result = KeyServerLoad(key, target.Id)
-			if ok then
-				RunScript(target, key, result)
-				return
-			end
-			-- a bad key falls through to the menu so it can be fixed there
-			SystemNotify(Tr(result))
-		end
-	end
-end
-
-local WindUI
-do
-	local ok, lib = pcall(function()
-		return loadstring(game:HttpGet(WINDUI_URL))()
-	end)
-	if not ok or type(lib) ~= "table" or type(lib.CreateWindow) ~= "function" then
-		warn("[Silicon Loader] WindUI failed to load: " .. tostring(lib))
-		SystemNotify(Tr("Failed to load %s. Run the loader again.", "UI"))
-		return
-	end
-	WindUI = lib
-end
-
-local function ApplyLibraryStrings()
-	local strings = WindUI.Strings
-	if type(strings) ~= "table" then return end
-	strings.CloseTitle = Tr("Close Loader")
-	strings.CloseContent = Tr("Are you sure you want to close the loader? You will need to run it again to launch a script.")
-	strings.Cancel = Tr("Cancel")
-	strings.Close = Tr("Close")
-	strings.Hidden = Tr("Window hidden")
-	strings.Reopen = Tr("Press %s to open it again")
-	strings.Search = Tr("Search")
-	strings.Anonymous = Tr("Anonymous")
-end
-pcall(ApplyLibraryStrings)
-
-local ThemeList = {}
-for name in pairs(WindUI:GetThemes()) do
-	ThemeList[#ThemeList + 1] = name
-end
-table.sort(ThemeList)
-local themeName = ReadFile(THEME_FILE) or env.SiliconHub_Theme or "Dark"
-if not table.find(ThemeList, themeName) then
-	themeName = table.find(ThemeList, "Dark") and "Dark" or ThemeList[1]
-end
-local function SaveTheme(name)
-	themeName = name
-	env.SiliconHub_Theme = name
-	WriteFile(THEME_FILE, name)
-end
-
-local Window = WindUI:CreateWindow({
-	Title = "Silicon Hub | Loader",
-	Author = "by Charin",
-	Folder = "SiliconLoader",
-	Size = UDim2.fromOffset(600, 440),
-	Theme = themeName,
-	OpenButton = {
-		Title = "Silicon Hub",
-		CornerRadius = UDim.new(1, 0),
-		StrokeThickness = 3,
-		Enabled = true,
-		OnlyMobile = false,
-		Draggable = true,
-		OnlyIcon = false,
-		Color = ColorSequence.new(
-			Color3.fromHex("#FF8800"),
-			Color3.fromHex("#FF4444")
-		),
-	},
-})
-env.SILICON_LOADER_WINDOW = Window
-pcall(function() WindUI:SetTheme(themeName) end)
-
-local alive = true
 pcall(function()
-	Window:OnDestroy(function()
-		alive = false
-		if env.SILICON_LOADER_WINDOW == Window then
-			env.SILICON_LOADER_WINDOW = nil
-		end
-	end)
-end)
-
-do
-	local InputService = game:GetService("UserInputService")
-	local camera = workspace.CurrentCamera
-	local function Fit()
-		if not alive or Window.Destroyed or Window.Maximized then return end
-		local viewport = camera.ViewportSize
-		if viewport.X <= 0 or viewport.Y <= 0 then return end
-		pcall(function()
-			Window:SetUIScale(math.max(math.min(1, (viewport.X - 24) / 600, (viewport.Y - 24) / 440), 0.45))
-		end)
+	if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(CONFIG_DIR) then
+		makefolder(CONFIG_DIR)
 	end
-	if camera and InputService.TouchEnabled and not InputService.KeyboardEnabled then
-		Fit()
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			Fit()
-			task.delay(0.7, function()
-				if alive and not Window.Destroyed and not Window.Maximized then
-					pcall(function() Window:SetToTheCenter() end)
-				end
-			end)
-		end)
-	end
-end
-
-local function Notify(text)
-	pcall(function()
-		WindUI:Notify({ Title = "Silicon Hub", Content = text, Duration = 3 })
-	end)
-end
-
-local Relabel = {}
-local function Label(fn)
-	Relabel[#Relabel + 1] = fn
-end
-
-local keyText = Trim(type(env.Key) == "string" and env.Key or "")
-if keyText == "" then
-	keyText = ReadFile(KEY_FILE) or ""
-end
-local lastId = ReadFile(LAST_FILE)
-
-local launching = false
-local function Launch(target)
-	if not alive or launching then return end
-	local key = Trim(keyText)
-	if key == "" then
-		Notify(Tr("Enter your key first"))
-		return
-	end
-	launching = true
-	Notify(Tr("Checking key…"))
-	task.spawn(function()
-		local ok, result = KeyServerLoad(key, target.Id)
-		if not ok then
-			launching = false
-			Notify(Tr(result))
-			return
-		end
-		SaveTheme(themeName)
-		Notify(Tr("Launching %s…", target.Name))
-		task.wait(0.4)
-		alive = false
-		pcall(function() Window:Destroy() end)
-		RunScript(target, key, result)
-	end)
-end
-
-local keyInputs = {}
-local syncing = false
-local startTab = 1
-for index, s in ipairs(SCRIPTS) do
-	local tab = Window:Tab({ Title = s.Name, Icon = s.Icon })
-	if s.Id == lastId then startTab = index end
-
-	local function InfoTitle()
-		if s.Id == lastId then
-			return s.Name .. "  ·  " .. Tr("Last used")
-		end
-		return s.Name
-	end
-	local info = tab:Paragraph({
-		Title = InfoTitle(),
-		Desc = Tr(s.Desc),
-		Buttons = { {
-			Title = Tr("Launch"),
-			Icon = "play",
-			Callback = function()
-				Launch(s)
-			end,
-		} },
-	})
-	Label(function()
-		info:SetTitle(InfoTitle())
-		info:SetDesc(Tr(s.Desc))
-		for _, d in ipairs(info.ElementFrame:GetDescendants()) do
-			if d:IsA("TextLabel") and (d.Text == "Launch" or d.Text == "เริ่ม") then
-				d.Text = Tr("Launch")
-			end
-		end
-	end)
-
-	local keySection = tab:Section({ Title = Tr("Key") })
-	Label(function() keySection:SetTitle(Tr("Key")) end)
-	local input
-	input = keySection:Input({
-		Title = Tr("Key"),
-		Desc = Tr("Your key is saved for next time"),
-		Value = keyText,
-		Placeholder = Tr("Paste your key here"),
-		Finished = false,
-		Callback = function(value)
-			if syncing then return end
-			keyText = Trim(value)
-			syncing = true
-			for _, other in ipairs(keyInputs) do
-				if other ~= input then pcall(other.Set, other, keyText) end
-			end
-			syncing = false
-		end,
-	})
-	keyInputs[#keyInputs + 1] = input
-	Label(function()
-		input:SetTitle(Tr("Key"))
-		input:SetDesc(Tr("Your key is saved for next time"))
-		pcall(input.SetPlaceholder, input, Tr("Paste your key here"))
-	end)
-end
-
-pcall(function() Window:Divider() end)
-
-local ConfigTab = Window:Tab({ Title = Tr("Config"), Icon = "settings" })
-Label(function() ConfigTab:SetTitle(Tr("Config")) end)
-
-local LinkSection = ConfigTab:Section({ Title = Tr("Links") })
-Label(function() LinkSection:SetTitle(Tr("Links")) end)
-local function InviteText()
-	return Tr("Join our server") .. "\n" .. INVITE_URL
-end
-local InvitePara = LinkSection:Paragraph({
-	Title = "Silicon Hub",
-	Desc = InviteText(),
-	Buttons = { {
-		Title = Tr("Copy Discord invite link"),
-		Callback = function()
-			pcall(setclipboard, INVITE_URL)
-			Notify(Tr("Discord link copied"))
-		end,
-	} },
-})
-Label(function()
-	InvitePara:SetDesc(InviteText())
-	for _, d in ipairs(InvitePara.ElementFrame:GetDescendants()) do
-		if d:IsA("TextLabel") and (d.Text == "Copy Discord invite link" or d.Text == "คัดลอกลิงค์ Discord") then
-			d.Text = Tr("Copy Discord invite link")
-		end
+	if type(writefile) == "function" then
+		writefile(CONFIG_DIR .. "/loader_last.txt", route)
 	end
 end)
 
-local SettingsSection = ConfigTab:Section({ Title = Tr("Settings") })
-Label(function() SettingsSection:SetTitle(Tr("Settings")) end)
-
-local function ApplySearchText()
-	for _, d in ipairs(Window.ScreenGui:GetDescendants()) do
-		if d:IsA("TextBox") then
-			local word, dots = d.PlaceholderText:match("^(.-)(%.*)$")
-			if word == "Search" or word == "ค้นหา" then
-				d.PlaceholderText = Tr("Search") .. dots
-			end
-		end
-	end
+Notify("Key OK, loading " .. NAMES[route] .. "… / คีย์ถูกต้อง กำลังโหลด " .. NAMES[route] .. "…")
+local run, err = loadstring(result)
+if not run then
+	warn("[Silicon Loader] " .. tostring(err))
+	Notify("Failed to load " .. NAMES[route] .. ". Run the loader again.")
+	return
 end
-
-local function ApplyLanguage()
-	pcall(ApplyLibraryStrings)
-	pcall(ApplySearchText)
-	for _, fn in ipairs(Relabel) do
-		pcall(fn)
-	end
+local okRun, runErr = pcall(run)
+if not okRun then
+	warn("[Silicon Loader] " .. tostring(runErr))
 end
-
-local LanguageToggle = SettingsSection:Toggle({
-	Title = Tr("เปลี่ยนเป็นภาษาไทย (Switch To Thai)"),
-	Value = language == "th",
-	Callback = function(thai)
-		local code = thai and "th" or "en"
-		if code == language then return end
-		language = code
-		WriteFile(LANG_FILE, code)
-		ApplyLanguage()
-	end,
-})
-Label(function()
-	LanguageToggle:SetTitle(Tr("เปลี่ยนเป็นภาษาไทย (Switch To Thai)"))
-end)
-
-local ThemeDropdown = SettingsSection:Dropdown({
-	Title = Tr("Select Theme"),
-	Values = ThemeList,
-	Value = themeName,
-	Multi = false,
-	Callback = function(name)
-		if type(name) == "string" and table.find(ThemeList, name) then
-			SaveTheme(name)
-			pcall(function() WindUI:SetTheme(name) end)
-		end
-	end,
-})
-Label(function()
-	ThemeDropdown:SetTitle(Tr("Select Theme"))
-end)
-
-pcall(function() Window:SelectTab(startTab) end)
-ApplyLanguage()
